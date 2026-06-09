@@ -34,6 +34,15 @@
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.leviathansi.xyz https://portal.leviathansi.xyz"
   },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "levyslab@leviathansi.xyz",
+      "strict_min_version": "115.0"
+    },
+    "gecko_android": {
+      "strict_min_version": "115.0"
+    }
+  },
   "commands": {
     "send_page_to_hachazal": {
       "suggested_key": {

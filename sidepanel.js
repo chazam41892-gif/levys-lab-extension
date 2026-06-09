@@ -74,30 +74,59 @@ function addMsg(who, klass, text) {
   return div.querySelector('.tx');
 }
 
-// File System Access API — opens the OS-native save dialog. Same code works on
-// Windows, macOS, Linux, ChromeOS. The Chrome team built this to be portable.
+// Cross-platform save. Two paths:
+//   1. File System Access API (Chrome/Edge/Brave/Opera/ChromeOS) — opens the
+//      native save dialog and writes to ANY user-chosen path.
+//   2. Anchor + download attribute (Firefox/Safari and any browser missing
+//      showSaveFilePicker) — files land in the browser's default Downloads
+//      folder, but the user can choose if they have "Always ask where to save"
+//      turned on (Settings → Downloads).
+// One code path, no UX cliff.
 async function saveReplyToDisk(text) {
+  const firstLine = (text.split('\n').find((l) => l.trim()) || 'HaChazal-reply').trim();
+  const slug = firstLine.replace(/[#*`]+/g, '').replace(/[^\w\- ]+/g, '').trim()
+               .replace(/\s+/g, '-').slice(0, 60) || 'HaChazal-reply';
+  const filename = `${slug}.md`;
+
+  // Tier 1 — native save dialog (Chromium family, with full path choice)
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: filename,
+        types: [
+          { description: 'Markdown',   accept: { 'text/markdown':    ['.md'] } },
+          { description: 'Plain text', accept: { 'text/plain':       ['.txt'] } },
+          { description: 'HTML',       accept: { 'text/html':        ['.html'] } },
+          { description: 'JSON',       accept: { 'application/json': ['.json'] } },
+        ],
+      });
+      const w = await handle.createWritable();
+      await w.write(text);
+      await w.close();
+      addMsg('system', 'assistant', `✓ saved to ${handle.name}`);
+      return;
+    } catch (e) {
+      if (e?.name === 'AbortError') return;
+      // fall through to anchor fallback if the picker hard-fails (rare)
+      console.warn('showSaveFilePicker failed — falling back to <a download>:', e);
+    }
+  }
+
+  // Tier 2 — anchor + download attr (Firefox, Safari, anything older)
+  // Goes to the browser's Downloads folder; user can pre-set "ask where" in browser settings.
   try {
-    // Pick first sensible default filename + ext from the first heading or
-    // first non-empty line.
-    const firstLine = (text.split('\n').find((l) => l.trim()) || 'HaChazal-reply').trim();
-    const slug = firstLine.replace(/[#*`]+/g, '').replace(/[^\w\- ]+/g, '').trim()
-                 .replace(/\s+/g, '-').slice(0, 60) || 'HaChazal-reply';
-    const handle = await window.showSaveFilePicker({
-      suggestedName: `${slug}.md`,
-      types: [
-        { description: 'Markdown', accept: { 'text/markdown': ['.md'] } },
-        { description: 'Plain text', accept: { 'text/plain': ['.txt'] } },
-        { description: 'HTML', accept: { 'text/html': ['.html'] } },
-        { description: 'JSON', accept: { 'application/json': ['.json'] } },
-      ],
-    });
-    const w = await handle.createWritable();
-    await w.write(text);
-    await w.close();
-    addMsg('system', 'assistant', `✓ saved to ${handle.name}`);
+    const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 1000);
+    addMsg('system', 'assistant',
+      `✓ downloaded ${filename} to your Downloads folder. ` +
+      `(Tip: in Firefox/Safari, enable "Ask me where to save each file" in browser settings for a path picker.)`);
   } catch (e) {
-    if (e?.name !== 'AbortError') addMsg('system', 'assistant', `Save failed: ${e?.message || e}`);
+    addMsg('system', 'assistant', `Save failed: ${e?.message || e}`);
   }
 }
 
