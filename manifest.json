@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "Levy's Lab — HaChazal in your browser",
+  "short_name": "Levy's Lab",
+  "version": "0.1.0",
+  "description": "Side-panel chat with HaChazal and the 7 Angels. Send any page or selection to the swarm. Read/write local files with a click. No tracking.",
+  "icons": {
+    "16":  "icons/icon-16.png",
+    "48":  "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": [
+    "storage",
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "contextMenus",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://api.leviathansi.xyz/*",
+    "https://portal.leviathansi.xyz/*"
+  ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "action": {
+    "default_title": "Open Levy's Lab side panel"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' https://api.leviathansi.xyz https://portal.leviathansi.xyz"
+  },
+  "commands": {
+    "send_page_to_hachazal": {
+      "suggested_key": {
+        "default":  "Ctrl+Shift+H",
+        "mac":      "Command+Shift+H"
+      },
+      "description": "Send current page (or selection) to HaChazal"
+    }
+  }
+}
