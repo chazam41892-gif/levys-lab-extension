@@ -46,32 +46,51 @@ async function api(path, body, method = 'POST') {
 }
 
 // ── UI helpers ──────────────────────────────────────────────────────────────
+// Tiny DOM helper — replaces innerHTML usages so Firefox AMO + Edge security
+// review pass cleanly (UNSAFE_VAR_ASSIGNMENT). createElement + textContent
+// short-circuits the entire XSS class even though the inputs are trusted.
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k === 'style') e.style.cssText = v;
+    else if (k === 'onclick') e.onclick = v;
+    else if (k === 'title' || k === 'id' || k === 'href' || k === 'target' || k === 'rel') e.setAttribute(k, v);
+    else e[k] = v;
+  }
+  for (const c of children) {
+    if (c == null) continue;
+    e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return e;
+}
+
+function clearNode(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+
 function addMsg(who, klass, text) {
   const log = $('log');
-  const div = document.createElement('div');
-  div.className = `msg ${klass}`;
-  div.innerHTML = `<div class="who">${who}</div><div class="tx"></div>`;
-  div.querySelector('.tx').textContent = text;
-  // Add Save / Copy actions on HaChazal replies (assistant class).
+  const whoDiv = el('div', { class: 'who' }, who);
+  const txDiv = el('div', { class: 'tx' }, text);
+  const div = el('div', { class: `msg ${klass}` }, whoDiv, txDiv);
+
+  // Save / Copy / Open actions on HaChazal replies only.
   if (klass === 'assistant') {
-    const actions = document.createElement('div');
-    actions.style.cssText = 'display:flex;gap:6px;margin-top:6px;font-size:11px';
-    actions.innerHTML = `
-      <button class="ghost saveBtn" title="Save this reply to your computer (Win/Mac/Linux)">💾 Save</button>
-      <button class="ghost copyBtn">📋 Copy</button>
-      <button class="ghost openBtn" title="Open in new tab">↗ Open</button>`;
-    actions.querySelectorAll('button').forEach(b => b.style.cssText += ';padding:3px 7px;font-size:10px');
-    actions.querySelector('.saveBtn').onclick = () => saveReplyToDisk(div.querySelector('.tx').textContent);
-    actions.querySelector('.copyBtn').onclick = () => navigator.clipboard.writeText(div.querySelector('.tx').textContent);
-    actions.querySelector('.openBtn').onclick = () => {
-      const blob = new Blob([div.querySelector('.tx').textContent], { type: 'text/markdown' });
-      window.open(URL.createObjectURL(blob), '_blank');
-    };
+    const btnStyle = 'padding:3px 7px;font-size:10px';
+    const saveBtn = el('button', { class: 'ghost', title: 'Save this reply to your computer (Win/Mac/Linux)', style: btnStyle,
+      onclick: () => saveReplyToDisk(txDiv.textContent) }, '💾 Save');
+    const copyBtn = el('button', { class: 'ghost', style: btnStyle,
+      onclick: () => navigator.clipboard.writeText(txDiv.textContent) }, '📋 Copy');
+    const openBtn = el('button', { class: 'ghost', title: 'Open in new tab', style: btnStyle,
+      onclick: () => {
+        const blob = new Blob([txDiv.textContent], { type: 'text/markdown' });
+        window.open(URL.createObjectURL(blob), '_blank');
+      } }, '↗ Open');
+    const actions = el('div', { style: 'display:flex;gap:6px;margin-top:6px;font-size:11px' }, saveBtn, copyBtn, openBtn);
     div.appendChild(actions);
   }
   log.appendChild(div);
   log.scrollTop = log.scrollHeight;
-  return div.querySelector('.tx');
+  return txDiv;
 }
 
 // Cross-platform save. Two paths:
@@ -132,15 +151,22 @@ async function saveReplyToDisk(text) {
 
 function showContextBanner() {
   const box = $('contextBox');
-  if (!pendingContext) { box.innerHTML = ''; return; }
+  clearNode(box);
+  if (!pendingContext) return;
   const c = pendingContext;
   const label = c.kind === 'page' ? `🌐 ${c.title || c.url}` :
                 c.kind === 'selection' ? '✂️ Selection' :
                 c.kind === 'file' ? `📄 ${c.source}` : 'Context';
   const preview = (c.text || '').slice(0, 80).replace(/\s+/g, ' ');
-  box.innerHTML = `<div class="context-banner"><span class="clear" id="ctxClear">×</span>
-    <b>${label}</b> (${(c.text||'').length} chars)<br>${preview}…</div>`;
-  document.getElementById('ctxClear').onclick = () => { pendingContext = null; showContextBanner(); };
+  const clearBtn = el('span', { class: 'clear', onclick: () => { pendingContext = null; showContextBanner(); } }, '×');
+  const banner = el('div', { class: 'context-banner' },
+    clearBtn,
+    el('b', {}, label),
+    ` (${(c.text || '').length} chars)`,
+    el('br'),
+    `${preview}…`,
+  );
+  box.appendChild(banner);
 }
 
 async function refreshBalance() {
@@ -161,7 +187,7 @@ $('loginBtn').onclick = async () => {
   if (r.ok) showApp();
   else { addMsg('system', 'assistant', 'Key rejected — check it.'); await clearKey(); }
 };
-$('logoutBtn').onclick = async () => { await clearKey(); conversation = []; $('log').innerHTML = ''; showGate(); };
+$('logoutBtn').onclick = async () => { await clearKey(); conversation = []; clearNode($('log')); showGate(); };
 
 // ── "Send this page" — pulls context from background.js via storage.session ─
 $('sendPage').onclick = async () => {
@@ -226,7 +252,8 @@ async function doSend(orchestrate = false) {
 
   const r = await api(endpoint, body);
   if (!r.ok) {
-    ph.innerHTML = `<span class="err">${r.error}</span>`;
+    clearNode(ph);
+    ph.appendChild(el('span', { class: 'err' }, String(r.error || 'unknown error')));
     conversation.pop();
     return;
   }

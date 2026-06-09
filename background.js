@@ -5,8 +5,12 @@
 const SIDE_PANEL_PATH = 'sidepanel.html';
 
 chrome.runtime.onInstalled.addListener(() => {
-  // Open the side panel automatically when the user clicks the toolbar icon.
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  // Chrome's sidePanel API: open the side panel automatically on action click.
+  // Firefox uses sidebar_action (manifest-declared) instead, so feature-detect
+  // here so the extension loads cleanly in both engines.
+  if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  }
 
   // Right-click "Ask HaChazal" on selection.
   chrome.contextMenus.create({
@@ -37,12 +41,16 @@ chrome.commands.onCommand.addListener(async (cmd) => {
   }
 });
 
-// One-click "send current tab + selection" to the side panel.
+// One-click "send current tab + selection" to the side panel / sidebar.
 async function openPanelAndSend(tabId, opts) {
   try {
-    // Open the side panel if not yet open.
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    await chrome.sidePanel.open({ tabId: tab?.id ?? tabId });
+    // Chrome / Edge: chrome.sidePanel.open  ·  Firefox: browser.sidebarAction.open
+    if (chrome.sidePanel && chrome.sidePanel.open) {
+      await chrome.sidePanel.open({ tabId: tab?.id ?? tabId });
+    } else if (typeof browser !== 'undefined' && browser.sidebarAction && browser.sidebarAction.open) {
+      await browser.sidebarAction.open();
+    }
   } catch (e) { /* already open */ }
 
   // Ask the content script to grab the page's main text + title.
